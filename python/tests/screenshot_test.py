@@ -13,8 +13,75 @@
 # limitations under the License.
 """Tests basic screenshot functionality."""
 
+import asyncio
+import json
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+from urllib.parse import urlencode
+
 import neuroglancer
 import numpy as np
+import tornado.httputil
+import tornado.web
+from neuroglancer.server import EventStreamHandler
+from neuroglancer.trackable_state import TrackableState
+from neuroglancer.viewer_config_state import ConfigState
+from neuroglancer.viewer_state import ViewerState
+
+
+def test_screenshot_request_follows_pending_shared_state():
+    config_state = TrackableState(ConfigState)
+
+    class SharedState(TrackableState[ViewerState]):
+        @property
+        def raw_state_and_generation(self):
+            snapshot = super().raw_state_and_generation
+            if snapshot[1] == initial_shared_generation:
+                # Publish both updates after the server has read the old shared
+                # state, but before it can read config state again.
+                self.set_state({"title": "updated"})
+                config_state.set_state({"screenshot": "0"})
+            return snapshot
+
+    shared_state = SharedState(ViewerState)
+    initial_shared_generation = shared_state.state_generation
+    arguments = {
+        "c": "test-client",
+        "gs": initial_shared_generation,
+        "gc": config_state.state_generation,
+    }
+    messages = []
+
+    async def receive_updates():
+        viewer = SimpleNamespace(shared_state=shared_state, config_state=config_state)
+        handler = EventStreamHandler(
+            tornado.web.Application(),
+            tornado.httputil.HTTPServerRequest(
+                start_line=tornado.httputil.RequestStartLine(
+                    "GET", f"/events/viewer?{urlencode(arguments)}", "HTTP/1.0"
+                ),
+                connection=Mock(),
+            ),
+            server=SimpleNamespace(
+                viewers={"viewer": viewer},
+                loop=asyncio.get_running_loop(),
+            ),
+        )
+
+        def write(message):
+            messages.append(json.loads(message.removeprefix("data: ")))
+            if len(messages) == 2:
+                handler._closed = True
+                handler._wake_up()
+
+        with patch.object(handler, "write", write), patch.object(handler, "flush"):
+            await asyncio.wait_for(handler.get("viewer"), timeout=5)
+
+    asyncio.run(receive_updates())
+    assert [(message["k"], message["s"]) for message in messages] == [
+        ("s", {"title": "updated"}),
+        ("c", {"screenshot": "0"}),
+    ]
 
 
 def test_screenshot_basic(webdriver):

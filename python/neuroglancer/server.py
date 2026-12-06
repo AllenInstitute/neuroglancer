@@ -257,18 +257,14 @@ class EventStreamStateWatcher:
     def unregister(self):
         self.state.remove_changed_callback(self._wake_up)
 
-    def maybe_send_update(self, handler):
+    def get_update(self):
         raw_state, generation = self.state.raw_state_and_generation
         if generation == self.last_generation:
-            return False
+            return None
         if generation.startswith(self._client_id + "/"):
-            return False
+            return None
         self.last_generation = generation
-        msg = {"k": self.key, "s": raw_state, "g": generation}
-        handler.write(f"data: {encode_json(msg)}\n\n")
-        if debug:
-            print(f"data: {encode_json(msg)}\n\n")
-        return True
+        return {"k": self.key, "s": raw_state, "g": generation}
 
 
 class EventStreamHandler(BaseRequestHandler):
@@ -303,9 +299,6 @@ class EventStreamHandler(BaseRequestHandler):
                 )
             )
 
-        # Watch shared_state ("s") before config_state ("c") so any pending
-        # viewer state update is delivered before a subsequent config_state
-        # update (e.g., a screenshot request).
         if hasattr(viewer, "shared_state"):
             watch("s", viewer.shared_state)
         watch("c", viewer.config_state)
@@ -316,9 +309,19 @@ class EventStreamHandler(BaseRequestHandler):
                 if self._closed:
                     break
                 try:
+                    # Read config before shared state, then send in the opposite
+                    # order. A captured screenshot request must not overtake a
+                    # shared-state change published before it.
+                    updates = [watcher.get_update() for watcher in reversed(watchers)]
                     sent = False
-                    for watcher in watchers:
-                        sent = watcher.maybe_send_update(self) or sent
+                    for update in reversed(updates):
+                        if update is None:
+                            continue
+                        message = f"data: {encode_json(update)}\n\n"
+                        self.write(message)
+                        if debug:
+                            print(message)
+                        sent = True
                     if sent:
                         self.flush()
                         if _IS_GOOGLE_COLAB:
