@@ -35,7 +35,7 @@
   ],
   "attributes": {
     "zv_array": "object_attribute",
-    "name": "length",
+    "name": "Length",
     "dtype": "float32",
     "shape": [
       6
