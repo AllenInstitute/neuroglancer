@@ -142,7 +142,14 @@ function query(map: InlineSegmentPropertyMap, text: string) {
 }
 
 describe("object attributes as segment properties", async () => {
-  const { map, warnings } = await properties(access("props_types"));
+  // `length` collides with the fixture's `Length` without regard to case,
+  // so it lives here: the two can't share a case-insensitive checkout.
+  const { map, warnings } = await properties(
+    access(
+      "props_types",
+      uint32Column("0/object_attributes/length", [2, 2, 2, 2, 2, 2]),
+    ),
+  );
 
   it("reads every column without warnings", () => {
     expect(warnings).toEqual([]);
@@ -242,6 +249,7 @@ describe("object attributes as segment properties", async () => {
     for (const id of ids) expect(id).toMatch(/^[a-zA-Z][a-zA-Z0-9_]*$/);
     expect(property(map, "Length").values[0]).toBe(1);
     expect(property(map, "length_2")).toMatchObject({ description: "length" });
+    expect(property(map, "length_2").values[0]).toBe(2);
     expect(property(map, "label_2")).toMatchObject({ description: "label" });
     expect(property(map, "bad_name")).toMatchObject({
       description: "bad-name",

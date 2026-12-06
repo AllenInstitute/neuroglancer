@@ -81,7 +81,9 @@ def props_fixture():
     written), 64-bit ids, dictionary codes, strings, Inf, a vector column,
     and names that collide.  Groups are named in `group_attributes/name`,
     one of them as a category of `cell_type` is, and one is a range.
-    Its expected values live in `objects.spec.ts`.
+    Its expected values live in `objects.spec.ts`, which also adds a
+    `length` column beside `Length` in memory: two directories differing
+    only in case can't be checked out on macOS or Windows.
     """
     import zarr  # noqa: PLC0415
 
@@ -121,7 +123,6 @@ def props_fixture():
             ("with_inf", np.array([1, np.inf, 3, 2, 1, 2], "float32"), None, None, None),
             ("vec", np.arange(30, dtype="float32").reshape(6, 5), None, None, None),
             ("Length", np.full(6, 1, "float32"), None, None, None),
-            ("length", np.full(6, 2, "float32"), None, None, None),
             ("label", np.arange(6, dtype="float32"), None, None, None),
             ("bad-name", np.arange(6, dtype="uint8"), None, None, None),
             ("name", np.array(["alpha", "beta", "", "gamma", "δέλτα", "x"]), None, None, None),
