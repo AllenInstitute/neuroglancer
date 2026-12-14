@@ -144,6 +144,9 @@ required-version = ">=0.6.2"
 default-groups = ["dev", "ruff", "mypy", "test", "docs"]
 
 [tool.pytest.ini_options]
+markers = [
+  "firefox_no_bidi: run the module in a separate Firefox session with WebDriver BiDi disabled",
+]
 testpaths = [
   "python/tests",
 ]

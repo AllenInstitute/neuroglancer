@@ -78,13 +78,14 @@ def pytest_addoption(parser):
     )
 
 
-def _setup_webdriver(request, cls):
+def _setup_webdriver(request, cls, *, firefox_bidi=True):
     webdriver = cls(
         headless=request.config.getoption("--headless"),
         docker=request.config.getoption("--webdriver-docker"),
         debug=request.config.getoption("--debug-webdriver"),
         browser=request.config.getoption("--browser"),
         browser_binary_path=request.config.getoption("--browser-binary-path"),
+        firefox_bidi=firefox_bidi,
     )
 
     # Note: Regular atexit functions are run only after non-daemon threads are joined.
@@ -93,12 +94,14 @@ def _setup_webdriver(request, cls):
     #
     # The `threading._register_atexit` function registers an early atexit callback to be
     # invoked *before* non-daemon threads are joined.
-    threading._register_atexit(webdriver.driver.quit)
+    if request.scope == "session":
+        threading._register_atexit(webdriver.driver.quit)
+    else:
+        request.addfinalizer(webdriver.driver.quit)
     return webdriver
 
 
-@pytest.fixture(scope="session")
-def _webdriver_internal(request):
+def _setup_neuroglancer_webdriver(request, *, firefox_bidi=True):
     if request.config.getoption("--skip-browser-tests"):
         pytest.skip("--skip-browser-tests")
     if request.config.getoption("--build-client"):
@@ -107,10 +110,22 @@ def _webdriver_internal(request):
         static_content_url = request.config.getoption("--static-content-url")
         if static_content_url is not None:
             neuroglancer.set_static_content_source(url=static_content_url)
-    webdriver = _setup_webdriver(request, neuroglancer.webdriver.Webdriver)
+    webdriver = _setup_webdriver(
+        request, neuroglancer.webdriver.Webdriver, firefox_bidi=firefox_bidi
+    )
     if request.config.getoption("--neuroglancer-server-debug"):
         neuroglancer.server.debug = True
     return webdriver
+
+
+@pytest.fixture(scope="session")
+def _webdriver_internal(request):
+    return _setup_neuroglancer_webdriver(request)
+
+
+@pytest.fixture(scope="module")
+def _webdriver_firefox_no_bidi(request):
+    return _setup_neuroglancer_webdriver(request, firefox_bidi=False)
 
 
 @pytest.fixture(scope="session")
@@ -147,15 +162,22 @@ def pytest_runtest_makereport(item, call):
         )
     ]
 )
-def webdriver(_webdriver_internal, request):
-    viewer = _webdriver_internal.viewer
+def webdriver(request):
+    if (
+        request.config.getoption("--browser") == "firefox"
+        and request.node.get_closest_marker("firefox_no_bidi") is not None
+    ):
+        instance = request.getfixturevalue("_webdriver_firefox_no_bidi")
+    else:
+        instance = request.getfixturevalue("_webdriver_internal")
+    viewer = instance.viewer
     viewer.set_state({})
     viewer.actions.clear()
     viewer.config_state.set_state({})
     # Ensure the browser has applied the empty state reset before the test
     # mutates state; otherwise EventStreamHandler may coalesce `{}` with the
     # test's initial state update, leaving prior position/dimensions behind.
-    _webdriver_internal.driver.execute_async_script(
+    instance.driver.execute_async_script(
         """
         const done = arguments[arguments.length - 1];
         const check = () => {
@@ -169,13 +191,13 @@ def webdriver(_webdriver_internal, request):
         check();
         """
     )
-    yield _webdriver_internal
+    yield instance
     if request.node.rep_setup.passed and request.node.rep_call.failed:
         screenshot_dir = request.config.getoption("--failure-screenshot-dir")
         if screenshot_dir:
             # Collect screenshot
             os.makedirs(screenshot_dir, exist_ok=True)
-            _webdriver_internal.driver.save_screenshot(
+            instance.driver.save_screenshot(
                 os.path.join(screenshot_dir, request.node.nodeid + ".png")
             )
 

@@ -19,6 +19,9 @@ import neuroglancer
 import numpy as np
 import pytest
 
+# Avoid Firefox's worker debugger registration race.
+pytestmark = pytest.mark.firefox_no_bidi
+
 
 @pytest.mark.parametrize(
     "spec",

@@ -40,6 +40,8 @@ class WebdriverBase:
         docker=False,
         print_logs=True,
         extra_command_line_args: Sequence[str] | None = None,
+        *,
+        firefox_bidi: bool = True,
     ):
         self.headless = headless
         self.browser = browser
@@ -51,11 +53,12 @@ class WebdriverBase:
         )
         self.debug = debug
         self.browser_binary_path = browser_binary_path
+        self._firefox_bidi = firefox_bidi
 
         self._closed = False
         self._init_driver()
 
-        if print_logs:
+        if print_logs and (browser != "firefox" or firefox_bidi):
             self.add_log_listener(
                 lambda log: print(f"console.{log.level}: {log.text}", file=sys.stderr)
             )
@@ -92,7 +95,9 @@ class WebdriverBase:
         options.arguments.extend(self.extra_command_line_args)
         if self.browser_binary_path:
             options.binary_location = self.browser_binary_path
-        options.enable_bidi = True
+        options.enable_bidi = self._firefox_bidi
+        if not self._firefox_bidi:
+            options.set_capability("moz:debuggerAddress", False)
         self.driver = selenium.webdriver.Firefox(
             options=options,
         )
