@@ -12,9 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import atexit
 import os
 import pathlib
-import threading
 from collections.abc import Callable, Iterator
 
 import neuroglancer.static_file_server
@@ -85,15 +85,10 @@ def _setup_webdriver(request, cls):
         debug=request.config.getoption("--debug-webdriver"),
         browser=request.config.getoption("--browser"),
         browser_binary_path=request.config.getoption("--browser-binary-path"),
+        enable_bidi=False,
     )
 
-    # Note: Regular atexit functions are run only after non-daemon threads are joined.
-    # However, Selenium creates a non-daemon thread for bidi websocket communication,
-    # which blocks Python from exiting.
-    #
-    # The `threading._register_atexit` function registers an early atexit callback to be
-    # invoked *before* non-daemon threads are joined.
-    threading._register_atexit(webdriver.driver.quit)
+    atexit.register(webdriver.driver.quit)
     return webdriver
 
 

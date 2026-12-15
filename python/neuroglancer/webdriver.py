@@ -40,7 +40,9 @@ class WebdriverBase:
         docker=False,
         print_logs=True,
         extra_command_line_args: Sequence[str] | None = None,
+        enable_bidi: bool = True,
     ):
+        """Create a browser session. Console logging requires BiDi."""
         self.headless = headless
         self.browser = browser
         self.window_size = window_size
@@ -51,11 +53,12 @@ class WebdriverBase:
         )
         self.debug = debug
         self.browser_binary_path = browser_binary_path
+        self.enable_bidi = enable_bidi
 
         self._closed = False
         self._init_driver()
 
-        if print_logs:
+        if print_logs and self.enable_bidi:
             self.add_log_listener(
                 lambda log: print(f"console.{log.level}: {log.text}", file=sys.stderr)
             )
@@ -64,7 +67,7 @@ class WebdriverBase:
         import selenium.webdriver
 
         chrome_options = selenium.webdriver.ChromeOptions()
-        chrome_options.enable_bidi = True
+        chrome_options.enable_bidi = self.enable_bidi
         if self.headless:
             chrome_options.add_argument("--headless=new")
         chrome_options.add_experimental_option("excludeSwitches", ["enable-automation"])
@@ -92,7 +95,7 @@ class WebdriverBase:
         options.arguments.extend(self.extra_command_line_args)
         if self.browser_binary_path:
             options.binary_location = self.browser_binary_path
-        options.enable_bidi = True
+        options.enable_bidi = self.enable_bidi
         self.driver = selenium.webdriver.Firefox(
             options=options,
         )
@@ -115,6 +118,8 @@ class WebdriverBase:
         self._closed = True
 
     def add_log_listener(self, listener: LogListener) -> Callable[[], None]:
+        if not self.enable_bidi:
+            raise RuntimeError("Console logging requires BiDi")
         console_id = self.driver.script.add_console_message_handler(listener)
         error_id = self.driver.script.add_javascript_error_handler(listener)
 

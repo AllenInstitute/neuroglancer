@@ -39,19 +39,30 @@ def test_context_lost(webdriver):
         screenshot.image_pixels,
         np.tile(np.array([255, 0, 0, 255], dtype=np.uint8), (10, 10, 1)),
     )
-    with webdriver.wait_for_log_message("Lost WebGL context.*", timeout=3):
-        webdriver.driver.execute_script(
+    driver = webdriver.driver
+    script_timeout = driver.timeouts.script
+    driver.set_script_timeout(3)
+    try:
+        driver.execute_async_script(
             """
-window.webglLoseContext = viewer.gl.getExtension('WEBGL_lose_context');
-window.webglLoseContext.loseContext();
-"""
-        )
-    with webdriver.wait_for_log_message("WebGL context restored.*", timeout=3):
-        webdriver.driver.execute_script(
+            const done = arguments[arguments.length - 1];
+            const gl = viewer.gl;
+            window.webglLoseContext = gl.getExtension('WEBGL_lose_context');
+            gl.canvas.addEventListener('webglcontextlost', () => done(), {once: true});
+            window.webglLoseContext.loseContext();
             """
-window.webglLoseContext.restoreContext();
-"""
         )
+        driver.execute_async_script(
+            """
+            const done = arguments[arguments.length - 1];
+            // Complete the script before the viewer's restore handler reloads the page.
+            viewer.gl.canvas.addEventListener(
+                'webglcontextrestored', () => done(), {capture: true, once: true});
+            window.webglLoseContext.restoreContext();
+            """
+        )
+    finally:
+        driver.set_script_timeout(script_timeout)
     screenshot = webdriver.viewer.screenshot(size=[10, 10]).screenshot
     np.testing.assert_array_equal(
         screenshot.image_pixels,
